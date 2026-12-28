@@ -15,13 +15,13 @@ test('offline commands generate distinct keys, delegate and verify a local mirro
   const now=Date.now();
   const policy={format:1,generation:1,keys:[{keyId:'operator',purpose:'market-index-release',publicKey:read('operator/public.txt'),
     notBefore:new Date(now-60000).toISOString(),notAfter:new Date(now+3600000).toISOString()}],revokedKeyIds:[]};
-  mkdirSync(join(dir,'v1/snapshots'),{recursive:true});
+  mkdirSync(join(dir,'snapshots'),{recursive:true});
   writeFileSync(join(dir,'policy.json'),encode(policy));
-  invoke('delegate','root','policy.json','v1/keys.json');
-  const keys=decode(readFileSync(join(dir,'v1/keys.json')));
+  invoke('delegate','root','policy.json','keys.json');
+  const keys=decode(readFileSync(join(dir,'keys.json')));
   const snapshot={format:1,sequence:1,entries:[],revocations:[]};
   const head=signHead(keys,snapshot,new Date(now).toISOString(),'operator',read('operator/private.pem'));
-  writeFileSync(join(dir,'v1/head.json'),encode(head));
+  writeFileSync(join(dir,'head.json'),encode(head));
   writeFileSync(join(dir,head.snapshotPath),encode(snapshot));
   const result=JSON.parse(invoke('verify','.','root/public.txt'));
   assert.equal(result.objects,3);

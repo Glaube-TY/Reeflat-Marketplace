@@ -24,11 +24,11 @@ function validateSignature(req,bytes,config) {
 }
 
 function listing(search,objects) {
-  assert.equal(search.get('prefix'),'v1/');
+  assert.equal(search.has('prefix'),false);
   assert.equal(search.get('encoding-type'),'url');
   assert.equal(search.get('list-type'),'2');
   const offset=parseInt(search.get('continuation-token')??'0',10);
-  const names=[...objects.keys()].filter(k=>k.startsWith('v1/')).sort();
+  const names=[...objects.keys()].sort();
   const entries=names.slice(offset,offset+4).map(key=>'<Contents><Key>'+encodeURIComponent(key)+'</Key></Contents>');
   const more=offset+4<names.length;
   const cursor=more?'<NextContinuationToken>'+(offset+4)+'+/=</NextContinuationToken>':'';
