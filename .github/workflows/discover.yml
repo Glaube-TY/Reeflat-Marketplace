@@ -1,0 +1,52 @@
+name: Propose new extensions
+on:
+  schedule:
+    - cron: '43 3 * * *'
+  workflow_dispatch:
+    inputs:
+      created:
+        description: Optional creation date range
+        type: string
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: marketplace-discovery
+  cancel-in-progress: false
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Warn before 60 days of inactivity
+        run: |
+          if (( $(date +%s) - $(git log -1 --format=%ct) >= 45*86400 )); then
+            echo "::warning::Check scheduled workflows before 60 days of inactivity"
+            echo "Confirm repository activity and scheduled runs this week." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: ./.github/actions/verifier
+      - name: Inspect public releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CREATED: ${{ inputs.created }}
+        run: node src/main.mjs discover "$RUNNER_TEMP/proposals" "$CREATED"
+      - name: Open one pull request per candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for file in "$RUNNER_TEMP"/proposals/*.json; do
+            key=$(basename "$file" .json)
+            [[ "$key" =~ ^[a-z][a-z0-9._-]*$ ]]
+            title="Register $key"
+            if gh pr list --state open --search "$title in:title" --json title --jq '.[].title' | grep -Fxq "$title"; then continue; fi
+            branch="proposals/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$key"
+            gh api "repos/{owner}/{repo}/git/refs" -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA" --silent
+            gh api --method PUT "repos/{owner}/{repo}/contents/registry/extensions/$key.json" -f branch="$branch" -f message="$title" -f content="$(base64 -w 0 "$file")" --silent
+            gh pr create --base main --head "$branch" --title "$title" --body "Checked the public stable release. Review ownership and the pinned digest before merge."
+          done
