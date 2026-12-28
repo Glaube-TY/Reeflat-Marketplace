@@ -6,11 +6,11 @@
   "repository": "Glaube-TY/reeflat-plugin-sample",
   "status": "active",
   "createdAt": "2026-12-28T09:06:16.057Z",
-  "updatedAt": "2026-12-28T09:06:16.057Z",
+  "updatedAt": "2026-12-28T09:51:36.651Z",
   "release": {
-    "version": "1.0.0",
-    "releaseId": "500597640",
-    "assetId": "957357928",
-    "sha256": "8ea16e2eaaf9528163915a2e6c664bf81576d66b53b89940e485443ce057a7c3"
+    "version": "1.0.1",
+    "releaseId": "500607656",
+    "assetId": "957397905",
+    "sha256": "ed8d1db65ccbac0bb5047b73b270ab12fe7adbb7841ecf5fa450a310d4419f1c"
   }
 }
