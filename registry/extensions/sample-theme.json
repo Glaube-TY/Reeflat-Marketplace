@@ -6,11 +6,11 @@
   "repository": "Glaube-TY/reeflat-theme-sample",
   "status": "active",
   "createdAt": "2026-12-28T09:06:16.057Z",
-  "updatedAt": "2026-12-28T09:06:16.057Z",
+  "updatedAt": "2026-12-28T09:51:47.483Z",
   "release": {
-    "version": "1.0.0",
-    "releaseId": "500598279",
-    "assetId": "957359342",
-    "sha256": "01c545141003fa7b797436ed826c6e1c6fa81d1dd11567611e705d408c436681"
+    "version": "1.0.1",
+    "releaseId": "500607856",
+    "assetId": "957398839",
+    "sha256": "aaf1343cfd074b6da9d3ee998f52d62f15032081d86f5e457f3e15d73b57dbcd"
   }
 }
