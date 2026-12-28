@@ -1,0 +1,16 @@
+{
+  "key": "sample-plugin",
+  "repoId": "1514875147",
+  "kind": "plugin",
+  "ownerId": "55121445",
+  "repository": "Glaube-TY/reeflat-plugin-sample",
+  "status": "active",
+  "createdAt": "2026-12-28T09:06:16.057Z",
+  "updatedAt": "2026-12-28T09:06:16.057Z",
+  "release": {
+    "version": "1.0.0",
+    "releaseId": "500597640",
+    "assetId": "957357928",
+    "sha256": "8ea16e2eaaf9528163915a2e6c664bf81576d66b53b89940e485443ce057a7c3"
+  }
+}
