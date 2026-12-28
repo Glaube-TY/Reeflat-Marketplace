@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync,createPrivateKey,createPublicKey,sign,verify} from 'node:crypto';
 import {fields,identity,digest,id,version,timestamp,sha} from './registry.mjs';
 
-export const keysPath='v1/keys.json',headPath='v1/head.json';
-export const objectPath=hash=>'v1/objects/'+hash+'.zip';
-export const snapshotPath=hash=>'v1/snapshots/'+hash+'.json';
+export const keysPath='keys.json',headPath='head.json';
+export const objectPath=hash=>'objects/'+hash+'.zip';
+export const snapshotPath=hash=>'snapshots/'+hash+'.json';
 const positive=n=>Number.isSafeInteger(n) && n>0;
 const keyName=s=>typeof s==='string' && /^[a-z0-9][a-z0-9._-]{0,127}$/.test(s);
 const day=86400000;
@@ -38,7 +38,7 @@ export function keyPair() {
 }
 function message(domain,payload) {
   assert(['root','release','head'].includes(domain));
-  return Buffer.from('reeflat-market-'+domain+'-v1\n'+canonical(payload));
+  return Buffer.from('reeflat-market-'+domain+'\n'+canonical(payload));
 }
 export function signed(domain,payload,pem) {
   assert(!Object.hasOwn(payload,'signature'));
@@ -139,7 +139,7 @@ export function checkSnapshot(keys,head,bytes,now) {
       fields(file,'path size sha256','width height');
       const suffix=/\.(png|webp|jpe?g|md)$/.exec(name)?.[0];
       assert(suffix && digest(file.sha256) && positive(file.size) && file.size<=786432);
-      assert.equal(file.path,'v1/assets/'+file.sha256+suffix);
+      assert.equal(file.path,'assets/'+file.sha256+suffix);
     }
   }
   for(const key of revoked)assert(names.has(key));

@@ -62,6 +62,9 @@ test('pinned packages through discovery, review, publication, recovery and revoc
   await t.test('wrong bucket produces no traffic, bad authorization fails, first outage recovers',async()=>{
     const before=requests.length;
     assert.throws(()=>store({...config,bucket:['reeflat','releases'].join('-')}),/bucket/);
+    for(const path of ['', '/head.json','other/head.json','../keys.json','head.json?x','objects/../keys.json','assets/'+sha('bad')+'.js','snapshots/'+sha('bad')+'.zip'])
+      await assert.rejects(storage.put(path,Buffer.alloc(0)),/Invalid path/);
+    for(const path of [headPath,'keys.json'])assert.throws(()=>storage.remove(path,'"tag"'));
     assert.equal(requests.length,before);
     await assert.rejects(()=>store({...config,secret:'invalid'}).get(headPath),{status:403});
     await assert.rejects(()=>run(),/initialization/);
@@ -130,7 +133,10 @@ test('pinned packages through discovery, review, publication, recovery and revoc
   evidence('dry',{objects:inventory(),cleanup:dry.cleanup});
   server.objects=new Map(initial);
   const upgradeStart=requests.length;
+  server.objects.set('other/head.json',Buffer.from('unmanaged'));
   const upgraded=await run();
+  assert.equal(get('other/head.json').toString(),'unmanaged');
+  server.objects.delete('other/head.json');
   const active=await verify(verified.floor);
   assert.equal(active.head.sequence,2);
   assert.equal(headWrites().at(-1).condition,'"'+sha(initial.get(headPath))+'"');

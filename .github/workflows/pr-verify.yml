@@ -20,7 +20,22 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/verifier
+      - name: Classify maintainer changes
+        id: scope
+        working-directory: proposed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          MAINTAINER: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == github.repository_owner }}
+        run: |
+          if [[ "$MAINTAINER" == true ]] && git diff --quiet "$BASE" HEAD -- . ':!src' ':!test' ':!PROTOCOL.md' ':!trust/keys.json' ':!.github/workflows/pr-verify.yml'; then
+            echo "implementation=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Test marketplace implementation
+        if: steps.scope.outputs.implementation == 'true'
+        working-directory: proposed
+        run: npm test
       - name: Review one binding with the base revision
+        if: steps.scope.outputs.implementation != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.event.pull_request.base.sha }}

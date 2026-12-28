@@ -4,6 +4,7 @@ import {request as https} from 'node:https';
 import {request as http} from 'node:http';
 import {sha} from './registry.mjs';
 
+export const managed=/^(?:objects\/[0-9a-f]{64}\.zip|assets\/[0-9a-f]{64}\.(?:png|webp|jpe?g|md)|(?:snapshots|keysets)\/[0-9a-f]{64}\.json)$/;
 const hmac=(key,text)=>createHmac('sha256',key).update(text).digest();
 const escape=value=>encodeURIComponent(value).replace(/[!'()*]/g,ch=>'%'+ch.charCodeAt(0).toString(16).toUpperCase());
 const strong=etag=>typeof etag==='string' && /^"[!#-~]+"$/.test(etag);
@@ -15,7 +16,7 @@ export function store({endpoint,bucket,accessKey,secret,local=false}) {
   assert(accessKey && secret,'Missing store credentials');
   const url=new URL(endpoint);
   async function send(method,key,bytes=Buffer.alloc(0),condition={},query='') {
-    assert(!key || /^v1\/[a-z0-9./-]+$/.test(key) && !key.includes('..'),'Invalid path');
+    assert(query ? method==='GET' && key==='' : typeof key==='string' && (key==='keys.json' || key==='head.json' || managed.test(key)),'Invalid path');
     const path='/'+bucket+(key?'/'+key:'');
     const timestamp=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
     const date=timestamp.slice(0,8),scope=date+'/auto/s3/aws4_request';
@@ -58,7 +59,7 @@ export function store({endpoint,bucket,accessKey,secret,local=false}) {
       return send('PUT',key,bytes,etag?{'if-match':etag}:{'if-none-match':'*'});
     },
     remove(key,etag) {
-      assert(strong(etag));
+      assert(strong(etag) && managed.test(key));
       return send('DELETE',key,undefined,{'if-match':etag});
     },
     async list() {
@@ -67,7 +68,7 @@ export function store({endpoint,bucket,accessKey,secret,local=false}) {
       do{
         assert(seen.size<10000 && !seen.has(token),'List cursor loop');
         seen.add(token);
-        const query=(token?'continuation-token='+escape(token)+'&':'')+'encoding-type=url&list-type=2&prefix=v1%2F';
+        const query=(token?'continuation-token='+escape(token)+'&':'')+'encoding-type=url&list-type=2';
         const xml=(await send('GET','',undefined,{},query)).bytes.toString('utf8');
         assert(xml.includes('<ListBucketResult') && !xml.includes('<!') && /<IsTruncated>(true|false)<\/IsTruncated>/.test(xml));
         for(const [,raw] of xml.matchAll(/<Key>([^<]+)<\/Key>/g))paths.add(decodeURIComponent(raw));

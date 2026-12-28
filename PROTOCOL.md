@@ -1,4 +1,4 @@
-# Marketplace v1
+# Marketplace
 
 ## Reproduce the checks
 
@@ -24,11 +24,11 @@ Sign the ASCII prefix below, then one LF byte and the canonical document excludi
 
 | Document | Prefix | Signed fields |
 | --- | --- | --- |
-| v1/keys.json | reeflat-market-root-v1 | format, generation, keys, revokedKeyIds |
-| v1/head.json | reeflat-market-head-v1 | format, sequence, keysGeneration, keysPath, keysSha256, snapshotPath, snapshotSha256, publishedAt, expiresAt, keyId |
-| proof | reeflat-market-release-v1 | format, key, version, sha256, ownerId, repoId, keyId |
+| keys.json | reeflat-market-root | format, generation, keys, revokedKeyIds |
+| head.json | reeflat-market-head | format, sequence, keysGeneration, keysPath, keysSha256, snapshotPath, snapshotSha256, publishedAt, expiresAt, keyId |
+| proof | reeflat-market-release | format, key, version, sha256, ownerId, repoId, keyId |
 
-The proof has exactly eight fields including signature. The signed head pins the key document and the snapshot by digest. The snapshot includes format, sequence, entries and revocations. Each entry binds key, kind, repository, ownerId, repoId and health. A release adds release, metadata, display and proof. The release binds version, releaseId, assetId and sha256. Address ZIPs as `v1/objects/<sha256>.zip`, snapshots as `v1/snapshots/<sha256>.json` and display assets as `v1/assets/<sha256><extension>`.
+The proof has exactly eight fields including signature. The signed head pins the key document and the snapshot by digest. The snapshot includes format, sequence, entries and revocations. Each entry binds key, kind, repository, ownerId, repoId and health. A release adds release, metadata, display and proof. The release binds version, releaseId, assetId and sha256. Address ZIPs as `objects/<sha256>.zip`, snapshots as `snapshots/<sha256>.json` and display assets as `assets/<sha256><extension>`. Previous key documents use `keysets/<sha256>.json`.
 
 Run `node src/offline.mjs verify MIRROR ROOT_PUBLIC_FILE [FLOOR_FILE]` against a local mirror. Persist the returned floor object only after a complete successful check. Reject lower sequence or key generation, changes at the same counter, revoked keys and expired heads. Head validity is at most seven days. If keys and head disagree during rotation, retry later. Only the publisher may use a digest-bound previous delegation to recover an interrupted rotation.
 

@@ -3,9 +3,9 @@ import {sha,registry,digest} from './registry.mjs';
 import {displayFiles} from './verifier.mjs';
 import {poll} from './github.mjs';
 import {keysPath,headPath,objectPath,encode,decode,checkKeys,checkHead,checkSnapshot,verifyChain,releaseProof,signHead} from './trust.mjs';
+import {managed} from './store.mjs';
 
-const managed=/^v1\/(?:objects\/[0-9a-f]{64}\.zip|assets\/[0-9a-f]{64}\.(?:png|webp|jpe?g|md)|(?:snapshots|keysets)\/[0-9a-f]{64}\.json)$/;
-const backupKeys=hash=>'v1/keysets/'+hash+'.json';
+const backupKeys=hash=>'keysets/'+hash+'.json';
 
 async function read(storage,path) {
   const result=await storage.get(path);

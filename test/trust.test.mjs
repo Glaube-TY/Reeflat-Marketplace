@@ -9,7 +9,7 @@ test('delegation, time window, key rotation, domain and sequence checks',async()
   const keys=signed('root',policy,root.privateKey);
   const snapshot={format:1,sequence:1,entries:[],revocations:[]};
   const head=signHead(keys,snapshot,now,'one',op.privateKey);
-  const get=path=>encode(path==='v1/head.json'?head:path==='v1/keys.json'?keys:snapshot);
+  const get=path=>encode(path==='head.json'?head:path==='keys.json'?keys:snapshot);
   const {floor}=await verifyChain(root.publicKey,get,now);
   await verifyChain(root.publicKey,get,now,floor);
   assert.throws(()=>checkHead(root.publicKey,keys,head,head.expiresAt));

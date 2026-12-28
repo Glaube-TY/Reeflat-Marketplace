@@ -62,7 +62,7 @@ export function displayFiles(zip,report) {
       const content = zip.readUInt16LE(cursor+10)===0 ? raw : inflateRawSync(raw,{maxOutputLength:expected.size});
       assert.equal(content.length,expected.size);
       assert.equal(sha(content),expected.sha256);
-      const path = 'v1/assets/'+expected.sha256+extname(name);
+      const path = 'assets/'+expected.sha256+extname(name);
       assets.set(path,content);
       display[name] = {...expected,path};
     }

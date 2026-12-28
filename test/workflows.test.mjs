@@ -18,6 +18,10 @@ test('only the serialized protected publisher can use the five environment secre
   for(const source of [pr,discover,build])assert.doesNotMatch(source,/secrets|R2_|MARKET_SIGNING/i);
   assert(build.includes('ref: '+pin.commit+'\n') && build.includes('repository: '+pin.repository+'\n'));
   assert.match(build,/cargo build --locked -p reeflat-core --bin verifier/);
+  assert.match(pr,/git diff --quiet .*':!src' ':!test'/);
+  assert.doesNotMatch(pr,/:!registry/);
+  assert(pr.includes("if: steps.scope.outputs.implementation == 'true'") && pr.includes('run: npm test'));
+  assert(pr.includes("if: steps.scope.outputs.implementation != 'true'"));
   assert.match(pr,/pull_request:\n/);
   assert.match(pr,/pull_request\.base\.sha/);
   assert.match(pr,/node src\/main\.mjs review proposed/);
