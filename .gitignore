@@ -1,0 +1,9 @@
+/.local/
+/.openidea/
+node_modules/
+*.pem
+*.key
+*.zip
+*.tgz
+.env*
+coverage/
