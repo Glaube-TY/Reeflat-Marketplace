@@ -1,0 +1,16 @@
+{
+  "key": "sample-theme",
+  "repoId": "1514875482",
+  "kind": "theme",
+  "ownerId": "55121445",
+  "repository": "Glaube-TY/reeflat-theme-sample",
+  "status": "active",
+  "createdAt": "2026-12-28T09:06:16.057Z",
+  "updatedAt": "2026-12-28T09:06:16.057Z",
+  "release": {
+    "version": "1.0.0",
+    "releaseId": "500598279",
+    "assetId": "957359342",
+    "sha256": "01c545141003fa7b797436ed826c6e1c6fa81d1dd11567611e705d408c436681"
+  }
+}
