@@ -9,7 +9,7 @@ runs:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
         repository: Glaube-TY/Reeflat
-        ref: cd5fdf9d5554f8b2dd72b25950c77087c902a0e6
+        ref: 908b0a961d2bdd2d74876a10d2ef70ddb908a6c4
         path: upstream
         persist-credentials: false
     - shell: bash
@@ -17,6 +17,8 @@ runs:
         set -euo pipefail
         test "$(git -C upstream rev-parse HEAD)" = "$(node -p "require('./verifier.json').commit")"
         cd upstream
+        mkdir -p apps/ui/.nsh
+        test -f apps/ui/.nsh/tsconfig.json || printf '%s\n' '{"compilerOptions":{"target":"ES2023","module":"ESNext","moduleResolution":"Bundler","jsx":"preserve","jsxImportSource":"nsh"}}' > apps/ui/.nsh/tsconfig.json
         npm ci --prefix tools/services --ignore-scripts --no-audit --no-fund
         cargo build --locked -p reeflat-core --bin verifier
         echo "REEFLAT_VERIFIER=$PWD/target/debug/verifier" >> "$GITHUB_ENV"

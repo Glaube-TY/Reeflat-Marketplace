@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdirSync,createReadStream} from 'node:fs';
+import {bounded,metadataLimit,responseLimit} from './transfer.mjs';
 import {join} from 'node:path';
 import {keyPair,signed,encode,checkKeys,verifyChain} from './trust.mjs';
 
@@ -20,8 +21,12 @@ if(command==='generate'){
   writeFileSync(destination,encode(keys),{flag:'wx'});
 } else if(command==='verify'){
   const [rootFile,floorFile]=args;
-  const floor=floorFile?JSON.parse(readFileSync(floorFile)):{};
-  const {floor:next,verified}=await verifyChain(readFileSync(rootFile,'utf8').trim(),
-    path=>readFileSync(join(folder,path)),new Date().toISOString(),floor);
+  const floor=floorFile?JSON.parse(await bounded(createReadStream(floorFile),metadataLimit)):{};
+  const root=await bounded(createReadStream(rootFile),1024);
+  const {floor:next,verified}=await verifyChain(root.toString('utf8').trim(),
+    path=>{
+      const stream=createReadStream(join(folder,path));
+      return path.startsWith('objects/')?stream:bounded(stream,responseLimit(path));
+    },new Date().toISOString(),floor);
   console.log(JSON.stringify({floor:next,objects:verified.size}));
 } else assert.fail('Expected generate, delegate or verify');

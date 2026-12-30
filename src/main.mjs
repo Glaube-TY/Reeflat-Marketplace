@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
+import {createReadStream,mkdirSync,writeFileSync} from 'node:fs';
+import {bounded,metadataLimit} from './transfer.mjs';
 import {join} from 'node:path';
 import {checkProposal,discover,github} from './github.mjs';
 import {loadRegistry,reviewTree} from './registry.mjs';
@@ -27,8 +28,8 @@ if(command==='discover'){
   assert(env.GITHUB_REF==='refs/heads/main' && env.GITHUB_REF_PROTECTED==='true','Protected main required');
   assert(args.every(arg=>['--initialize','--prune-dry-run'].includes(arg)));
   const storage=store({endpoint:env.R2_ENDPOINT,bucket:env.R2_BUCKET,accessKey:env.R2_ACCESS_KEY_ID,secret:env.R2_SECRET_ACCESS_KEY});
-  const keys=decode(readFileSync('trust/keys.json'));
-  const root=readFileSync('trust/root.txt','utf8').trim();
+  const keys=decode(await bounded(createReadStream('trust/keys.json'),metadataLimit));
+  const root=(await bounded(createReadStream('trust/root.txt'),1024)).toString('utf8').trim();
   const result=await publish({storage,api,rows:[...loadRegistry().values()],root,keys,
     keyId:env.MARKET_SIGNING_KEY_ID,pem:env.MARKET_SIGNING_KEY,now,
     dry:args.includes('--prune-dry-run'),bootstrap:args.includes('--initialize')});

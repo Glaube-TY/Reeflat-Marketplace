@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {receive} from './transfer.mjs';
 import {generateKeyPairSync,createPrivateKey,createPublicKey,sign,verify} from 'node:crypto';
 import {fields,identity,digest,id,version,timestamp,sha} from './registry.mjs';
 
@@ -154,7 +155,11 @@ export async function verifyChain(root,get,now,floor={}) {
   const verified=new Set([headPath,keysPath,head.snapshotPath]);
   for(const row of snapshot.entries){
     if(!row.release)continue;
-    for(const item of [{path:objectPath(row.release.sha256),sha256:row.release.sha256},...Object.values(row.display)]){
+    const path=objectPath(row.release.sha256);
+    const file=await receive(await get(path));
+    assert.equal(file.sha256,row.release.sha256,'Object digest mismatch');
+    verified.add(path);
+    for(const item of Object.values(row.display)){
       const bytes=await get(item.path);
       assert.equal(sha(bytes),item.sha256,'Object digest mismatch');
       if(item.size)assert.equal(bytes.length,item.size);

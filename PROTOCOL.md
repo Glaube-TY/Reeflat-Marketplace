@@ -2,9 +2,17 @@
 
 ## Reproduce the checks
 
-Use Node 22.18 or newer for the registry. To build the verifier, check out the exact commit in `verifier.json` in a separate directory. The upstream service build requires Node 26.13.0. In that checkout run `npm ci --prefix tools/services --ignore-scripts --no-audit --no-fund` and `cargo build --locked -p reeflat-core --bin verifier`. Set `REEFLAT_SOURCE` and `REEFLAT_VERIFIER` to the absolute checkout and executable paths. Run `npm test` here with a disposable system temporary directory. The tests create disposable test keys and run loopback HTTP servers. The registry has no package dependencies.
+Use Node 22.18 or newer for the registry. To build the verifier, check out the exact commit in `verifier.json` in a separate directory. The upstream service build requires Node 26.13.0. In that checkout run `npm ci --prefix tools/services --ignore-scripts --no-audit --no-fund` and `cargo build --locked -p reeflat-core --bin verifier`. Set `REEFLAT_SOURCE` and `REEFLAT_VERIFIER` to the absolute checkout and executable paths. Run `npm test` here with a disposable system temporary directory. The tests use Python 3's standard library to generate compressed and malformed archive fixtures. They create disposable test keys and run loopback HTTP servers. The registry has no package dependencies.
+
+When building only the verifier from a fresh checkout, the service bundler still follows the UI TypeScript configuration. Use the headless build step in `.github/actions/verifier/action.yml` if the generated NSH configuration is absent.
 
 ## Admission and updates
+
+Public admission accepts a ZIP up to 64 MiB (67,108,864 bytes), including its headers. Larger uploads fail with `market_package_quota`. Request manual review in a marketplace issue with the release URL and size. A review request does not bypass the quota. Keep the executable JavaScript entry within 1 MiB or expect `entry_script_too_large`. Declare static resources separately for on-demand reads.
+
+Stream each download into a private file (0600). Check both the advertised size and the running byte count, then compare SHA-256 with the release digest when provided. Run `verifier --market [--previous old.zip] package.zip`. Match the pinned version, feature list and package digest. Only Rust interprets the archive directory. For each display asset, read the verified `position` range, decode method 0 or 8, and check the size, CRC and SHA-256. Only display metadata goes into the signed snapshot.
+
+Sign ZIP uploads with the measured digest and send the exact content length. Stream the previous release to disk and verify it before comparing upgrades. Hash readbacks and offline mirror objects as streams. Remove staging files on success or failure. GitHub JSON and key documents are limited to 4 MiB, snapshots to 16 MiB, and individual display assets to 768 KiB or their stricter format limit.
 
 Run `node src/main.mjs discover proposals` with an unused output directory. An optional second argument restricts the creation date range, for example `2026-01-01..2026-01-31`. Split incomplete searches into smaller windows. Submit one generated file under `registry/extensions/` per PR. Proposal files use UTF-8, two spaces and one final LF. The registry review uses the base checkout and a separate checkout of the proposed merge with its base history. No package code runs.
 

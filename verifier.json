@@ -1,9 +1,9 @@
 {
   "repository": "Glaube-TY/Reeflat",
-  "commit": "cd5fdf9d5554f8b2dd72b25950c77087c902a0e6",
+  "commit": "908b0a961d2bdd2d74876a10d2ef70ddb908a6c4",
   "package": "reeflat-core",
   "binary": "verifier",
-  "version": "0.0.1",
+  "version": "0.0.3",
   "features": [
     "sparse-records@1",
     "record-indexes@1",

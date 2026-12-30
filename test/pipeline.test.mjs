@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {writeFileSync} from 'node:fs';
+import {writeFileSync,createReadStream} from 'node:fs';
+import {Readable} from 'node:stream';
 import {join} from 'node:path';
 import {packages} from './fixtures.mjs';
 import {mock} from './mock.mjs';
@@ -16,7 +17,7 @@ function evidence(name,result) {
 }
 
 test('pinned packages through discovery, review, publication, recovery and revocation',async t=>{
-  const samples=packages();
+  const samples=await packages(t);
   evidence('originals',samples.originals);
   const server=await mock(t,samples);
   const {config,repos,requests}=server;
@@ -30,7 +31,10 @@ test('pinned packages through discovery, review, publication, recovery and revoc
   const now='2026-01-02T00:00:00.000Z';
   const settings={storage,api,now,root:root.publicKey,keys,keyId,pem:operator.privateKey};
   const run=overrides=>publish({...settings,...overrides});
-  const get=path=>server.objects.get(path);
+  const get=path=>{
+    const item=server.objects.get(path);
+    return item?.path?createReadStream(item.path):item;
+  };
   const verify=(floor,read=get)=>verifyChain(root.publicKey,read,now,floor);
   const inventory=()=>[...server.objects.keys()].sort();
   const deletions=()=>requests.filter(r=>r.method==='DELETE').length;
@@ -49,14 +53,14 @@ test('pinned packages through discovery, review, publication, recovery and revoc
     await assert.rejects(read,/URL mismatch/);
     plugin.full_name='demo/plugin';
     await assert.rejects(()=>candidate(api,'1','theme',now),/Topic mismatch/);
-    plugin.size=4194305;
+    plugin.size=67108865;
     const start=requests.length;
-    await assert.rejects(read,/Invalid asset/);
+    await assert.rejects(read,/market_package_quota/);
     assert(!requests.slice(start).some(r=>r.url.includes('/releases/assets/')));
     delete plugin.size;
-    plugin.bytes=Buffer.from('invalid');
+    plugin.checksum='sha256:'+sha('invalid');
     await assert.rejects(read);
-    plugin.bytes=samples.plugin.first;
+    delete plugin.checksum;
     assert.deepEqual((await discover(api,registry(rows),now)).proposals,[]);
   });
   await t.test('wrong bucket produces no traffic, bad authorization fails, first outage recovers',async()=>{
@@ -107,7 +111,7 @@ test('pinned packages through discovery, review, publication, recovery and revoc
   }
   plugin.full_name='demo/renamed';
   for(const repo of repos){
-    repo.bytes=samples[repo.kind].next;
+    repo.archive=samples[repo.kind].next;
     repo.version='1.0.1';
   }
   await t.test('weak ETag, corrupt staging and 412 preserve the prior head with zero DELETE',async()=>{
@@ -115,7 +119,7 @@ test('pinned packages through discovery, review, publication, recovery and revoc
     server.weak=true;
     await assert.rejects(()=>run(),/Strong ETag/);
     server.weak=false;
-    server.corrupt=objectPath(sha(plugin.bytes));
+    server.corrupt=objectPath(plugin.archive.sha256);
     await assert.rejects(()=>run(),/Readback/);
     server.corrupt=null;
     server.conflict=true;
@@ -154,8 +158,9 @@ test('pinned packages through discovery, review, publication, recovery and revoc
   evidence('requests',requests.slice(publicationStart));
   await t.test('tampering of each signed layer, object or asset and replay are rejected',async()=>{
     for(const path of active.verified){
-      const changed=Buffer.from(get(path));
-      changed[changed.length-2]^=1;
+      const archive=path.endsWith('.zip');
+      const changed=archive?Readable.from([Buffer.from('corrupt')]):Buffer.from(get(path));
+      if(!archive)changed[changed.length-2]^=1;
       await assert.rejects(()=>verify({},key=>path===key?changed:get(key)));
     }
     const forged=structuredClone(active.snapshot);
@@ -178,12 +183,12 @@ test('pinned packages through discovery, review, publication, recovery and revoc
       assert.deepEqual(snapshot.entries[0].release,active.snapshot.entries[0].release);
     }
     await expect('quarantined',{owner:{id:99}});
-    await expect('quarantined',{owner:{id:10},version:'1.0.2',bytes:samples.breaking});
+    await expect('quarantined',{owner:{id:10},version:'1.0.2',archive:samples.breaking});
     await expect('stale',{status:429});
     await expect('unavailable',{status:404});
     await expect('unavailable',{status:200,absent:true});
-    await expect('healthy',{absent:false,version:'1.0.1',bytes:samples.plugin.next});
-    const hash=sha(plugin.bytes);
+    await expect('healthy',{absent:false,version:'1.0.1',archive:samples.plugin.next});
+    const hash=plugin.archive.sha256;
     theme.status=503;
     const revoked={...rows[0],status:'revoked',revocation:{reason:'withdrawn',revokedAt:now,revokedDigests:[hash]}};
     settings.rows=[revoked,rows[1]];
@@ -191,7 +196,7 @@ test('pinned packages through discovery, review, publication, recovery and revoc
     const {snapshot}=await verify();
     assert.equal(snapshot.entries[0].health,'revoked');
     assert.deepEqual(snapshot.revocations,[{key:revoked.key,...revoked.revocation}]);
-    assert(!get(objectPath(hash)) && get(objectPath(sha(theme.bytes))));
+    assert(!get(objectPath(hash)) && get(objectPath(theme.archive.sha256)));
     await assert.rejects(()=>run({rows}),/permanent/);
     evidence('health',{history,snapshot});
   });

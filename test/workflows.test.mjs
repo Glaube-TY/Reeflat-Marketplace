@@ -17,6 +17,7 @@ test('only the serialized protected publisher can use the five environment secre
   }
   for(const source of [pr,discover,build])assert.doesNotMatch(source,/secrets|R2_|MARKET_SIGNING/i);
   assert(build.includes('ref: '+pin.commit+'\n') && build.includes('repository: '+pin.repository+'\n'));
+  assert(build.includes('test -f apps/ui/.nsh/tsconfig.json ||'));
   assert.match(build,/cargo build --locked -p reeflat-core --bin verifier/);
   assert.match(pr,/git diff --quiet .*':!src' ':!test'/);
   assert.doesNotMatch(pr,/:!registry/);

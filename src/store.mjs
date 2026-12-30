@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {request as https} from 'node:https';
 import {request as http} from 'node:http';
+import {createReadStream} from 'node:fs';
+import {stat} from 'node:fs/promises';
+import {pipeline} from 'node:stream/promises';
 import {sha} from './registry.mjs';
+import {bounded,checkSize,packageTimeout,responseLimit} from './transfer.mjs';
 
 export const managed=/^(?:objects\/[0-9a-f]{64}\.zip|assets\/[0-9a-f]{64}\.(?:png|webp|jpe?g|md)|(?:snapshots|keysets)\/[0-9a-f]{64}\.json)$/;
 const hmac=(key,text)=>createHmac('sha256',key).update(text).digest();
@@ -20,7 +24,15 @@ export function store({endpoint,bucket,accessKey,secret,local=false}) {
     const path='/'+bucket+(key?'/'+key:'');
     const timestamp=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
     const date=timestamp.slice(0,8),scope=date+'/auto/s3/aws4_request';
-    const hash=sha(bytes);
+    const archive=key.startsWith('objects/');
+    const upload=archive && method==='PUT';
+    if(upload){
+      assert.equal(key,'objects/'+bytes.sha256+'.zip','Package path mismatch');
+      checkSize(bytes.size);
+      const source=await stat(bytes.path);
+      assert(source.isFile() && source.size===bytes.size && bytes.size>0,'Invalid package file');
+    }else if(method==='PUT')assert(Buffer.isBuffer(bytes) && bytes.length<=responseLimit(key),'Object too large');
+    const hash=upload?bytes.sha256:sha(bytes);
     const headers={host:url.host,'x-amz-date':timestamp,'x-amz-content-sha256':hash,...condition};
     const names=Object.keys(headers).sort();
     const canonical=names.map(k=>k+':'+headers[k]+'\n').join('');
@@ -30,26 +42,30 @@ export function store({endpoint,bucket,accessKey,secret,local=false}) {
     const keyBytes=[date,'auto','s3','aws4_request'].reduce(hmac,'AWS4'+secret);
     headers.authorization='AWS4-HMAC-SHA256 Credential='+accessKey+'/'+scope+', SignedHeaders='+signed+', Signature='+hmac(keyBytes,toSign).toString('hex');
     headers['accept-encoding']='identity';
-    if(method==='PUT')headers['content-length']=bytes.length;
-    const response=await new Promise((resolve,reject)=>{
-      const req=(loopback?http:https)(url,{method,path:path+(query?'?'+query:''),headers,signal:AbortSignal.timeout(30000)},resolve);
+    if(method==='PUT')headers['content-length']=upload?bytes.size:bytes.length;
+    let req;
+    const reply=new Promise((resolve,reject)=>{
+      req=(loopback?http:https)(url,{method,path:path+(query?'?'+query:''),headers,signal:AbortSignal.timeout(archive?packageTimeout:30000)},resolve);
       req.on('error',reject);
-      req.end(bytes);
     });
-    const chunks=[];
-    let size=0;
-    for await(const chunk of response){
-      size+=chunk.length;
-      assert(size<=16*1024*1024,'Response too large');
-      chunks.push(chunk);
-    }
+    if(!upload)req.end(bytes);
+    const [response]=await Promise.all([reply,upload && pipeline(createReadStream(bytes.path),req)]);
     const status=response.statusCode;
-    if(status===404 && (method==='GET'||method==='HEAD') && key)return null;
-    if(![200,204].includes(status))throw Object.assign(Error('Store '+method+' failed: '+status),{status});
-    assert(!response.headers['content-encoding'] || response.headers['content-encoding']==='identity');
-    const etag=response.headers.etag;
-    if(key && method!=='DELETE')assert(strong(etag),'Strong ETag required');
-    return {bytes:Buffer.concat(chunks),etag};
+    let streaming=false;
+    try{
+      if(status===404 && (method==='GET'||method==='HEAD') && key)return null;
+      if(![200,204].includes(status))throw Object.assign(Error('Store '+method+' failed: '+status),{status});
+      assert(!response.headers['content-encoding'] || response.headers['content-encoding']==='identity');
+      const etag=response.headers.etag;
+      if(key && method!=='DELETE')assert(strong(etag),'Strong ETag required');
+      if(archive && method==='GET'){
+        streaming=true;
+        return {stream:response,etag};
+      }
+      return {bytes:await bounded(response,responseLimit(key)),etag};
+    }finally{
+      if(!streaming)response.destroy();
+    }
   }
   return {
     get:key=>send('GET',key),

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {sha,registry,digest} from './registry.mjs';
 import {displayFiles} from './verifier.mjs';
 import {poll} from './github.mjs';
+import {withPackages,receive} from './transfer.mjs';
 import {keysPath,headPath,objectPath,encode,decode,checkKeys,checkHead,checkSnapshot,verifyChain,releaseProof,signHead} from './trust.mjs';
 import {managed} from './store.mjs';
 
@@ -10,11 +11,15 @@ const backupKeys=hash=>'keysets/'+hash+'.json';
 async function read(storage,path) {
   const result=await storage.get(path);
   assert(result,'Missing '+path);
-  return result.bytes;
+  return result.stream??result.bytes;
 }
 async function immutable(storage,path,bytes) {
   if(!await storage.head(path))await storage.put(path,bytes);
-  assert.equal(sha(await read(storage,path)),sha(bytes),'Readback failed');
+  const copy=await read(storage,path);
+  if(path.startsWith('objects/')){
+    const checked=await receive(copy);
+    assert(checked.size===bytes.size && checked.sha256===bytes.sha256,'Readback failed');
+  }else assert.equal(sha(copy),sha(bytes),'Readback failed');
 }
 async function current(storage,etag) {
   const actual=(await storage.head(headPath))?.etag ?? null;
@@ -84,28 +89,34 @@ export async function publish({storage,api,rows,root,keys,keyId,pem,now,dry=fals
       snapshot.revocations.push({key,...row.revocation});
       continue;
     }
-    const previousBytes=prior?.release && await read(storage,objectPath(prior.release.sha256));
-    if(previousBytes)assert.equal(sha(previousBytes),prior.release.sha256,'Bad previous package');
-    const transfer=prior && prior.ownerId!==row.ownerId;
-    const update=await poll(api,row,prior,previousBytes);
-    entry.health=update.health;
-    entry.repository=update.repository??prior?.repository??row.repository;
-    if(update.reason)diagnostics.push({key,health:update.health,reason:update.reason});
-    if(transfer)assert(update.release && update.release.sha256===row.release.sha256,'Transfer requires a reviewed upgrade');
-    if(update.release){
-      const {report,bytes,release}=update;
-      const {assets,display}=displayFiles(bytes,report);
-      entry.release=release;
-      entry.display=display;
-      const names=['name','author','description','url','minAppVersion','requiredFeatures','appIcon','readme','preview'];
-      entry.metadata=Object.fromEntries(names.filter(name=>Object.hasOwn(report,name)).map(name=>[name,report[name]]));
-      await stage(objectPath(release.sha256),bytes);
-      for(const [path,content] of assets)await stage(path,content);
-    }else if(previousBytes) {
-      entry.release=prior.release;
-      entry.display=prior.display;
-      entry.metadata=prior.metadata;
-    }
+    await withPackages(async (path,previousPath)=>{
+      let baseline;
+      if(prior?.release){
+        const stream=await read(storage,objectPath(prior.release.sha256));
+        baseline=await receive(stream,previousPath);
+        assert.equal(baseline.sha256,prior.release.sha256,'Bad previous package');
+      }
+      const transfer=prior && prior.ownerId!==row.ownerId;
+      const update=await poll(api,row,prior,baseline,path);
+      entry.health=update.health;
+      entry.repository=update.repository??prior?.repository??row.repository;
+      if(update.reason)diagnostics.push({key,health:update.health,reason:update.reason});
+      if(transfer)assert(update.release && update.release.sha256===row.release.sha256,'Transfer requires a reviewed upgrade');
+      if(update.release){
+        const {report,file,release}=update;
+        const {assets,display}=await displayFiles(path,report);
+        entry.release=release;
+        entry.display=display;
+        const names=['name','author','description','url','minAppVersion','requiredFeatures','appIcon','readme','preview'];
+        entry.metadata=Object.fromEntries(names.filter(name=>Object.hasOwn(report,name)).map(name=>[name,report[name]]));
+        await stage(objectPath(release.sha256),file);
+        for(const [path,content] of assets)await stage(path,content);
+      }else if(baseline) {
+        entry.release=prior.release;
+        entry.display=prior.display;
+        entry.metadata=prior.metadata;
+      }
+    });
     if(entry.release)entry.proof=releaseProof(entry,keyId,pem);
   }
   const head=signHead(keys,snapshot,now,keyId,pem);

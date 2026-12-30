@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import {registry,identity,version,compare,id,digest,sha} from './registry.mjs';
-import {limit,inspect,matchSource} from './verifier.mjs';
+import {Readable} from 'node:stream';
+import {registry,identity,version,compare,id,digest} from './registry.mjs';
+import {inspect,matchSource} from './verifier.mjs';
+import {bounded,metadataLimit,packageTimeout,withPackages,receive,checkSize} from './transfer.mjs';
 
 function numeric(value) {
   assert(typeof value==='string' || Number.isSafeInteger(value));
@@ -12,37 +14,29 @@ function unavailable(message) {
   throw Object.assign(Error(message),{health:'unavailable'});
 }
 
-export async function bounded(response,maximum) {
-  if (Number(response.headers.get('content-length'))>maximum) {
-    await response.body?.cancel();
-    throw Error('Response too large');
-  }
-  let length=0;
-  const chunks=[];
-  for await (const chunk of response.body) {
-    length+=chunk.length;
-    assert(length<=maximum,'Response too large');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-
 export function github({origin='https://api.github.com',token}={}) {
   assert(origin==='https://api.github.com' || /^http:\/\/127\.0\.0\.1:\d+$/.test(origin));
-  async function request(path,binary=false) {
+  async function request(path,destination) {
+    const binary=Boolean(destination);
     let url=new URL(origin+path);
     for(let hop=0;hop<=3;hop++){
       const headers={Accept:binary?'application/octet-stream':'application/vnd.github+json'};
       if(token && url.origin===origin) headers.Authorization='Bearer '+token;
       let response;
       try {
-        response=await fetch(url,{headers,redirect:'manual',signal:AbortSignal.timeout(20000)});
+        response=await fetch(url,{headers,redirect:'manual',signal:AbortSignal.timeout(binary?packageTimeout:20000)});
       } catch {
         throw Object.assign(Error('Network unavailable'),{health:'stale'});
       }
       if(response.status===200){
-        const bytes=await bounded(response,limit);
-        return binary?bytes:JSON.parse(bytes);
+        const length=response.headers.get('content-length');
+        const stream=Readable.fromWeb(response.body);
+        if(binary)return receive(stream,destination,length);
+        if(Number(length)>metadataLimit){
+          stream.destroy();
+          throw Error('Response too large');
+        }
+        return JSON.parse(await bounded(stream,metadataLimit));
       }
       await response.body?.cancel();
       if([301,302,303,307,308].includes(response.status)){
@@ -98,17 +92,19 @@ export function github({origin='https://api.github.com',token}={}) {
     if(!files.length)unavailable('Missing package');
     assert.equal(files.length,1,'Ambiguous asset');
     const asset=files[0];
-    assert(asset.state==='uploaded' && Number.isSafeInteger(asset.size) && asset.size>0 && asset.size<=limit,'Invalid asset size or state');
+    assert(asset.state==='uploaded' && Number.isSafeInteger(asset.size) && asset.size>0,'Invalid asset size or state');
+    checkSize(asset.size);
     return {...best,assetId:numeric(asset.id),size:asset.size,checksum:asset.digest};
   }
 
-  async function download(source,candidate) {
-    const bytes=await request('/repos/'+source.repository+'/releases/assets/'+candidate.assetId,true);
-    assert.equal(bytes.length,candidate.size,'Truncated asset');
-    const sha256=sha(bytes);
-    if(candidate.checksum!=null)assert.equal(candidate.checksum,'sha256:'+sha256,'Asset checksum mismatch');
+  async function download(source,candidate,path) {
+    assert(path,'Missing download path');
+    checkSize(candidate.size);
+    const file=await request('/repos/'+source.repository+'/releases/assets/'+candidate.assetId,path);
+    assert.equal(file.size,candidate.size,'Truncated asset');
+    if(candidate.checksum!=null)assert.equal(candidate.checksum,'sha256:'+file.sha256,'Asset checksum mismatch');
     const {version,releaseId,assetId}=candidate;
-    return {bytes,release:{version,releaseId,assetId,sha256}};
+    return {file,release:{version,releaseId,assetId,sha256:file.sha256}};
   }
 
   async function* topics(kind,range='') {
@@ -120,8 +116,10 @@ export function github({origin='https://api.github.com',token}={}) {
 
 export async function candidate(api,repoId,kind,now) {
   const source=await api.repository(repoId,kind);
-  const {bytes,release}=await api.download(source,await api.stable(source));
-  const report=inspect(bytes);
+  const {report,release}=await withPackages(async path=>{
+    const {file,release}=await api.download(source,await api.stable(source),path);
+    return {report:await inspect(path,undefined,file.sha256),release};
+  });
   matchSource(report,source,release);
   assert.deepEqual(await api.repository(repoId,kind),source,'Repository changed during inspection');
   const row={key:report.key,...source,status:'active',createdAt:now,updatedAt:now,release};
@@ -155,7 +153,7 @@ export async function checkProposal(api,row) {
   assert.deepEqual({...actual,updatedAt:row.updatedAt},row,'Release or binding changed');
 }
 
-export async function poll(api,row,prior,previous) {
+export async function poll(api,row,prior,previous,path) {
   if(row.status!=='active')return {health:row.status};
   try{
     const source=await api.repository(row.repoId,row.kind);
@@ -167,20 +165,20 @@ export async function poll(api,row,prior,previous) {
     if(!prior)assert.equal(delta,0,'First release must match review');
     if(prior && !prior.release && delta>0)throw Error('Reviewed baseline is unavailable');
     if(prior?.release && !delta && basis.assetId===latest.assetId && basis.releaseId===latest.releaseId &&
-       latest.checksum==='sha256:'+basis.sha256 && latest.size===previous.length)
+       latest.checksum==='sha256:'+basis.sha256 && latest.size===previous.size)
       return {health:'healthy',repository:source.repository};
-    const {bytes,release}=await api.download(source,latest);
+    const {file,release}=await api.download(source,latest,path);
     if(!delta) {
       assert.equal(release.sha256,basis.sha256,'Same version changed');
       if(!prior?.release) assert.deepEqual(release,basis,'Reviewed release changed');
       else return {health:'healthy',repository:source.repository};
     }
     assert(digest(release.sha256));
-    const report=inspect(bytes,previous);
+    const report=await inspect(path,previous?.path,file.sha256);
     matchSource(report,{...source,key:row.key},release);
     const current=await api.repository(row.repoId,row.kind);
     assert.deepEqual(current,source,'Repository changed during inspection');
-    return {health:'healthy',repository:source.repository,release,bytes,report};
+    return {health:'healthy',repository:source.repository,release,file,report};
   }catch(error){
     const transient=['TimeoutError','AbortError'].includes(error.name) || error.cause?.code==='UND_ERR_SOCKET';
     return {health:error.health || (transient?'stale':'quarantined'),reason:error.message.slice(0,160)};

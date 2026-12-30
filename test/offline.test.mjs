@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {encode,signHead,decode} from '../src/trust.mjs';
 
-test('offline commands generate distinct keys, delegate and verify a local mirror',()=>{
+test('offline commands generate distinct keys, delegate and verify a local mirror',t=>{
   const dir=mkdtempSync(join(tmpdir(),'offline-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const invoke=(...args)=>execFileSync(process.execPath,[resolve('src/offline.mjs'),...args],{cwd:dir,windowsHide:true});
   for(const role of ['root','operator'])invoke('generate',role);
   const read=path=>readFileSync(join(dir,path),'utf8');
